@@ -109,4 +109,44 @@ Used `CROSS APPLY + XML parsing` to explode comma-separated topping IDs from bot
 
 ## 🛠️ Core Technique — SQL XML Parsing for Topping Explosion
 
-The `extras` and `exclusions` columns stored multiple topping IDs as a single comma-separated text string (e.g. `"1, 4"`). To count how
+The `extras` and `exclusions` columns stored multiple topping IDs as a single comma-separated text string (e.g. `"1, 4"`). To count how often each individual topping was added or excluded, every row needed to be exploded into one row per topping ID.
+
+**Approach used:** `CROSS APPLY + XML parsing` — wrapping the CSV in XML tags, then using `.nodes('/x')` to split each topping into its own row. The result was then `JOIN`ed to `pizza_toppings` to resolve IDs to names.
+
+**Why not STRING_SPLIT()?** `STRING_SPLIT()` (SQL Server 2016+) is simpler but gives less control over whitespace handling. With messy real-world data — mixed spaces, `'null'` strings, potential semicolons — the XML CROSS APPLY approach allowed `LTRIM/RTRIM` at the token level and `PATINDEX` validation before joining. In production with clean, consistent data, `STRING_SPLIT()` would be the right call.
+
+---
+
+## 📐 KPI Definitions
+
+| KPI | Formula | Business Use |
+|---|---|---|
+| Churn Rate % | `(Total_Customers - Active_Customers) / Total_Customers × 100` | CRM retention targeting · Active = ordered in last 60 days |
+| Cancellation Rate / Runner | `COUNT(cancellation IS NOT NULL) / COUNT(*) per runner_id` | Flags unreliable runners |
+| Avg Delivery Duration | `AVG(CAST(duration AS INT)) WHERE cancellation IS NULL` | Ops efficiency benchmark — non-cancelled only |
+| Avg Orders Per Customer | `COUNT(DISTINCT order_id) / COUNT(DISTINCT customer_id)` | Loyalty & frequency indicator |
+| Extras vs Exclusion Count | `ISNULL([Exclusion], 0)` / `ISNULL([Extra], 0)` from PIVOT on `new_table` | Menu optimisation signal |
+
+---
+
+## 🔴 Real Setback — What Went Wrong & How I Fixed It
+
+**The Problem:** Extras/exclusions parsing was completely broken on the first attempt. The data was inconsistent — some rows had spaces after commas (`"1, 4"`), some had the literal string `"null"` instead of actual `NULL`, some were truly empty, and some had semicolons as delimiters. A simple split approach failed silently — `TRY_CONVERT` returned `NULL` for `" 4"` (space before 4), causing toppings to be dropped from the count without any error. Initial extra/exclusion counts were **undercounting by ~30%**.
+
+**The Fix:** Multi-stage cleaning CTE + robust XML tokenisation. Built a `cleaned` CTE first, converting literal `'NULL'` strings to actual `NULL` using `UPPER(LTRIM(RTRIM()))`. In the XML parsing step added `LTRIM(RTRIM())` on every extracted token before `TRY_CONVERT`, handled both comma and semicolon delimiters with nested `REPLACE`, and added `PATINDEX('%[^0-9]%', val) = 0` as a final guard to reject any non-numeric token that slipped through.
+
+> **Key lesson:** Always validate parsed tokens before joining — silent drops are worse than visible errors.
+
+---
+
+## 📂 Repository Structure
+├── data/
+│   └── pizza_runner_raw.xlsx          # Raw source data (6 tables)
+├── sql/
+│   ├── data_cleaning.sql              # Creates *_new cleaned tables from all 6 originals
+│   ├── customer_order_analytics.sql   # Orders, customers, churn rate, pizza popularity
+│   ├── runner_performance.sql         # Delivery duration, distance, cancellation rate/runner
+│   └── topping_intelligence.sql       # XML parsing, PIVOT crosstab, extras vs exclusions
+├── powerbi/
+│   └── Pizza_Runner_Dashboard.pbix    # 4-dashboard Power BI report
+└── README.md
