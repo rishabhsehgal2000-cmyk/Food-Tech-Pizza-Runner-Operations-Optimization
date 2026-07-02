@@ -140,6 +140,7 @@ The `extras` and `exclusions` columns stored multiple topping IDs as a single co
 ---
 
 ## 📂 Repository Structure
+```
 ├── data/
 │   └── pizza_runner_raw.xlsx          # Raw source data (6 tables)
 ├── sql/
@@ -150,3 +151,4 @@ The `extras` and `exclusions` columns stored multiple topping IDs as a single co
 ├── powerbi/
 │   └── Pizza_Runner_Dashboard.pbix    # 4-dashboard Power BI report
 └── README.md
+```
